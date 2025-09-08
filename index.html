@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three.js webgl - GLTFloader + variants</title>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
+		<link type="text/css" rel="stylesheet" href="main.css">
+	</head>
+
+	<body>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "./js/three.module.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+
+		<script type="module">
+
+			import * as THREE from 'three';
+
+			import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
+			import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+			import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+			import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+			import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+
+			let camera, scene, renderer;
+			let gui = new GUI();
+			const manager = new THREE.LoadingManager();
+
+			const state = { variant: 'midnight' };
+
+			init();
+			render();
+
+			function init() {
+
+				const container = document.createElement( 'div' );
+				document.body.appendChild( container );
+
+				camera = new THREE.PerspectiveCamera( 45, window.innerWidth / window.innerHeight, 0.25, 20 );
+				camera.position.set( 2.5, 1.5, 3.0 );
+
+				scene = new THREE.Scene();
+
+				new HDRLoader()
+					.setPath( 'textures/equirectangular/' )
+					.load( 'quarry_01_1k.hdr', function ( texture ) {
+
+						texture.mapping = THREE.EquirectangularReflectionMapping;
+
+						scene.background = texture;
+						scene.environment = texture;
+
+						render();
+
+						// model
+
+						const gltmloader = new GLTFLoader();
+						gltmloader.load('./models/male.glb', (man) => {
+						// loader.load('./models/man/scene.gltf', (man) => {
+							// man.scene.scale.set(0.01, 0.01, 0.01);
+							gltmloader.load('./models/shirt.glb', (shirt) => {
+								const box = new THREE.Box3().setFromObject(shirt.scene);
+								const center = box.getCenter(new THREE.Vector3());
+								shirt.scene.position.sub(center);
+								shirt.scene.scale.set(1, 0.8, 1.1);
+								shirt.scene.position.set(0, -0.71, 0.04);
+								// shirt.scene.rotation.x = 0.1;
+								man.scene.add(shirt.scene);
+								scene.add(man.scene);
+								// scene.add(shirt.scene)
+
+								// Add material controls for the shirt
+								const shirtFolder = gui.addFolder('Shirt Material');
+								const shirtState = { 
+								    color: '#ffffff',
+								    roughness: 0.8,
+								    metalness: 0.1
+								};
+
+								function updateShirtMaterial() {
+								    shirt.scene.traverse((child) => {
+								        if (child.isMesh) {
+								            // Force create a new material
+								            child.material = new THREE.MeshStandardMaterial({
+								                color: shirtState.color,
+								                roughness: shirtState.roughness,
+								                metalness: shirtState.metalness,
+								                map: child.material.map, // Keep the texture if it exists
+								            });
+								        }
+								    });
+								    render();
+								}
+
+								shirtFolder.addColor(shirtState, 'color').onChange(() => updateShirtMaterial());
+								shirtFolder.onChange(() => updateShirtMaterial());
+								shirtFolder.onChange(() => updateShirtMaterial());
+
+								// Add more material properties
+								shirtFolder.add(shirtState, 'roughness', 0, 1).onChange((value) => {
+								    shirt.scene.traverse((child) => {
+								        if (child.isMesh && child.material) {
+								            if (!child.userData.originalMaterial) {
+								                child.userData.originalMaterial = child.material;
+								            }
+								            if (child.material.isMeshStandardMaterial) {
+								                child.material = child.material.clone();
+								            }
+								            child.material.roughness = value;
+								        }
+								    });
+								    render();
+								});
+
+								shirtFolder.add(shirtState, 'metalness', 0, 1).onChange((value) => {
+								    shirt.scene.traverse((child) => {
+								        if (child.isMesh && child.material) {
+								            if (!child.userData.originalMaterial) {
+								                child.userData.originalMaterial = child.material;
+								            }
+								            if (child.material.isMeshStandardMaterial) {
+								                child.material = child.material.clone();
+								            }
+								            child.material.metalness = value;
+								        }
+								    });
+								    render();
+								});
+
+								const loader = new GLTFLoader().setPath('models/gltf/MaterialsVariantsShoe/glTF/');
+								loader.load('MaterialsVariantsShoe.gltf', function (gltf) {
+
+									// Original shoe
+									gltf.scene.scale.set(1.1, 1.1, 1.1);
+									gltf.scene.position.set(-0.186, -0.88, -.01);
+									gltf.scene.rotation.y = -Math.PI * 0.58;
+									scene.add(gltf.scene);
+
+									// Create flipped shoe
+									const flippedShoe = gltf.scene.clone(true);
+									flippedShoe.scale.set(-1.1, 1.1, 1.1);
+									flippedShoe.position.set(0.186, -.88, -0.01);
+									flippedShoe.rotation.y = 1.32;
+									scene.add(flippedShoe);
+
+									// Simple controls
+									const shoeFolder = gui.addFolder('Shoe Positioning');
+									const shoeState = {
+										rightRotation: -Math.PI * 0.58,
+										leftRotation: Math.PI * 0.56
+									};
+
+									shoeFolder.add(shoeState, 'rightRotation', -Math.PI, Math.PI).name('Right Shoe Rotation').onChange((value) => {
+										gltf.scene.rotation.y = value;
+										render();
+									});
+
+									shoeFolder.add(shoeState, 'leftRotation', -Math.PI, Math.PI).name('Left Shoe Rotation').onChange((value) => {
+										flippedShoe.rotation.y = value;
+										render();
+									});
+
+									// Details of the KHR_materials_variants extension used here can be found below
+									// https://github.com/KhronosGroup/glTF/tree/master/extensions/2.0/Khronos/KHR_materials_variants
+									const parser = gltf.parser;
+									const variantsExtension = gltf.userData.gltfExtensions['KHR_materials_variants'];
+									const variants = variantsExtension.variants.map((variant) => variant.name);
+									const variantsCtrl = gui.add(state, 'variant', variants).name('Variant');
+
+									selectVariant(scene, parser, variantsExtension, state.variant);
+
+									variantsCtrl.onChange((value) => selectVariant(scene, parser, variantsExtension, value));
+
+									render();
+
+								});
+
+
+								render();
+							});
+						});
+					} );
+
+				renderer = new THREE.WebGLRenderer( { antialias: true } );
+				renderer.setPixelRatio( window.devicePixelRatio );
+				renderer.setSize( window.innerWidth, window.innerHeight );
+				renderer.toneMapping = THREE.ACESFilmicToneMapping;
+				renderer.toneMappingExposure = 1;
+				container.appendChild( renderer.domElement );
+
+				const controls = new OrbitControls( camera, renderer.domElement );
+				controls.addEventListener( 'change', render ); // use if there is no animation loop
+				controls.minDistance = 2;
+				controls.maxDistance = 10;
+				controls.target.set( 0, 0.5, - 0.2 );
+				controls.update();
+
+				window.addEventListener( 'resize', onWindowResize );
+
+			}
+
+			function selectVariant( scene, parser, extension, variantName ) {
+
+				const variantIndex = extension.variants.findIndex( ( v ) => v.name.includes( variantName ) );
+
+				scene.traverse( async ( object ) => {
+
+					if ( ! object.isMesh || ! object.userData.gltfExtensions ) return;
+
+					const meshVariantDef = object.userData.gltfExtensions[ 'KHR_materials_variants' ];
+
+					if ( ! meshVariantDef ) return;
+
+					if ( ! object.userData.originalMaterial ) {
+
+						object.userData.originalMaterial = object.material;
+
+					}
+
+					const mapping = meshVariantDef.mappings
+						.find( ( mapping ) => mapping.variants.includes( variantIndex ) );
+
+					if ( mapping ) {
+
+						object.material = await parser.getDependency( 'material', mapping.material );
+						parser.assignFinalMaterial( object );
+
+					} else {
+
+						object.material = object.userData.originalMaterial;
+
+					}
+
+					render();
+
+				} );
+
+			}
+
+			function onWindowResize() {
+
+				camera.aspect = window.innerWidth / window.innerHeight;
+				camera.updateProjectionMatrix();
+
+				renderer.setSize( window.innerWidth, window.innerHeight );
+
+				render();
+
+			}
+
+			//
+
+			function render() {
+
+				renderer.render( scene, camera );
+
+			}
+
+		</script>
+
+	</body>
+</html>
